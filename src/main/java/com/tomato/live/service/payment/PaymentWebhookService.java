@@ -6,12 +6,15 @@ import com.tomato.live.api.error.ApiException;
 import com.tomato.live.config.TomatoProperties;
 import com.tomato.live.domain.FoodOrder;
 import com.tomato.live.domain.PaymentEvent;
+import com.tomato.live.events.DomainEvent;
+import com.tomato.live.events.EventPublisher;
 import com.tomato.live.repository.OrderRepository;
 import com.tomato.live.repository.PaymentEventRepository;
 import com.tomato.live.service.order.OrderService;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Map;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.http.HttpStatus;
@@ -26,18 +29,21 @@ public class PaymentWebhookService {
   private final OrderRepository orderRepository;
   private final OrderService orderService;
   private final ObjectMapper objectMapper;
+  private final EventPublisher eventPublisher;
 
   public PaymentWebhookService(
       TomatoProperties properties,
       PaymentEventRepository paymentEventRepository,
       OrderRepository orderRepository,
       OrderService orderService,
-      ObjectMapper objectMapper) {
+      ObjectMapper objectMapper,
+      EventPublisher eventPublisher) {
     this.properties = properties;
     this.paymentEventRepository = paymentEventRepository;
     this.orderRepository = orderRepository;
     this.orderService = orderService;
     this.objectMapper = objectMapper;
+    this.eventPublisher = eventPublisher;
   }
 
   @Transactional
@@ -78,6 +84,12 @@ public class PaymentWebhookService {
       order.markPaid();
       orderRepository.save(order);
       orderService.publishTracking(order);
+      eventPublisher.publish(
+          properties.getKafka().getTopics().getPaymentEvents(),
+          DomainEvent.of(
+              "payment.succeeded",
+              orderId,
+              Map.of("eventId", eventId, "amount", amount, "paid", true)));
     }
   }
 

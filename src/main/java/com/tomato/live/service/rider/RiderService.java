@@ -12,6 +12,8 @@ import com.tomato.live.domain.FoodOrder;
 import com.tomato.live.domain.OfferStatus;
 import com.tomato.live.domain.OrderStatus;
 import com.tomato.live.domain.Role;
+import com.tomato.live.events.DomainEvent;
+import com.tomato.live.events.EventPublisher;
 import com.tomato.live.repository.ActorRepository;
 import com.tomato.live.repository.DispatchOfferRepository;
 import com.tomato.live.repository.OrderRepository;
@@ -21,6 +23,7 @@ import com.tomato.live.service.order.EtaCalculator;
 import com.tomato.live.service.order.OrderService;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +38,7 @@ public class RiderService {
   private final TomatoProperties properties;
   private final OrderService orderService;
   private final EtaCalculator etaCalculator;
+  private final EventPublisher eventPublisher;
 
   public RiderService(
       ActorRepository actorRepository,
@@ -43,11 +47,13 @@ public class RiderService {
       OrderRepository orderRepository,
       TomatoProperties properties,
       OrderService orderService,
-      EtaCalculator etaCalculator) {
+      EtaCalculator etaCalculator,
+      EventPublisher eventPublisher) {
     this.actorRepository = actorRepository;
     this.locationStore = locationStore;
     this.offerRepository = offerRepository;
     this.orderRepository = orderRepository;
+    this.eventPublisher = eventPublisher;
     this.properties = properties;
     this.orderService = orderService;
     this.etaCalculator = etaCalculator;
@@ -67,6 +73,12 @@ public class RiderService {
     locationStore.upsert(riderId, req.lat(), req.lng());
     rider.setOnline(true);
     actorRepository.save(rider);
+    eventPublisher.publish(
+        properties.getKafka().getTopics().getRiderEvents(),
+        DomainEvent.of(
+            "rider.location_updated",
+            riderId,
+            Map.of("lat", req.lat(), "lng", req.lng())));
 
     orderRepository
         .findByRiderIdAndStatusIn(

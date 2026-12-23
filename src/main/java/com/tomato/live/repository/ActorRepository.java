@@ -14,6 +14,8 @@ public interface ActorRepository extends JpaRepository<Actor, String> {
 
   List<Actor> findByRole(Role role);
 
+  Optional<Actor> findByDisplayName(String displayName);
+
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("select a from Actor a where a.id = :id")
   Optional<Actor> findByIdForUpdate(@Param("id") String id);

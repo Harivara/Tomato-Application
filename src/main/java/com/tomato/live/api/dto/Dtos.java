@@ -82,4 +82,14 @@ public final class Dtos {
       Double riderLat,
       Double riderLng,
       Integer etaSeconds) {}
+
+  public record LoginRequest(@NotBlank String username, @NotBlank String password) {}
+
+  public record LoginResponse(
+      String token, String id, String displayName, String role, Integer capacity) {}
+
+  public record MeResponse(
+      String id, String displayName, String role, Integer capacity, boolean online) {}
+
+  public record RestaurantView(String id, String displayName) {}
 }

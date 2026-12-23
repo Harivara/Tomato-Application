@@ -17,3 +17,7 @@ tomato:
     enabled: ${EVAL_MODE:false}
   redis:
     enabled: true
+  kafka:
+    enabled: ${KAFKA_ENABLED:true}
+  demo:
+    seed: ${DEMO_SEED:true}

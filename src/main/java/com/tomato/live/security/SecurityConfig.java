@@ -31,6 +31,11 @@ public class SecurityConfig {
         .authorizeHttpRequests(
             auth -> {
               auth.requestMatchers(
+                      "/",
+                      "/index.html",
+                      "/css/**",
+                      "/js/**",
+                      "/favicon.ico",
                       "/docs",
                       "/docs/**",
                       "/v3/api-docs",
@@ -39,6 +44,7 @@ public class SecurityConfig {
                       "/swagger-ui.html",
                       "/actuator/health",
                       "/actuator/info",
+                      "/api/auth/login",
                       "/api/payments/webhook")
                   .permitAll();
               if (properties.getEval().isEnabled()) {

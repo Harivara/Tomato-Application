@@ -5,10 +5,13 @@ import com.tomato.live.api.dto.Dtos.OrderResponse;
 import com.tomato.live.api.dto.Dtos.StatusUpdateRequest;
 import com.tomato.live.api.dto.Dtos.TrackingEvent;
 import com.tomato.live.api.error.ApiException;
+import com.tomato.live.config.TomatoProperties;
 import com.tomato.live.domain.Actor;
 import com.tomato.live.domain.FoodOrder;
 import com.tomato.live.domain.OrderStatus;
 import com.tomato.live.domain.Role;
+import com.tomato.live.events.DomainEvent;
+import com.tomato.live.events.EventPublisher;
 import com.tomato.live.repository.ActorRepository;
 import com.tomato.live.repository.OrderRepository;
 import com.tomato.live.security.UserPrincipal;
@@ -16,6 +19,7 @@ import com.tomato.live.service.dispatch.DispatchQueue;
 import com.tomato.live.service.location.LocationStore;
 import com.tomato.live.service.location.RiderLocation;
 import com.tomato.live.service.tracking.TrackingHub;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -30,6 +34,8 @@ public class OrderService {
   private final TrackingHub trackingHub;
   private final LocationStore locationStore;
   private final EtaCalculator etaCalculator;
+  private final EventPublisher eventPublisher;
+  private final TomatoProperties properties;
 
   public OrderService(
       OrderRepository orderRepository,
@@ -37,13 +43,17 @@ public class OrderService {
       DispatchQueue dispatchQueue,
       TrackingHub trackingHub,
       LocationStore locationStore,
-      EtaCalculator etaCalculator) {
+      EtaCalculator etaCalculator,
+      EventPublisher eventPublisher,
+      TomatoProperties properties) {
     this.orderRepository = orderRepository;
     this.actorRepository = actorRepository;
     this.dispatchQueue = dispatchQueue;
     this.trackingHub = trackingHub;
     this.locationStore = locationStore;
     this.etaCalculator = etaCalculator;
+    this.eventPublisher = eventPublisher;
+    this.properties = properties;
   }
 
   @Transactional
@@ -82,6 +92,16 @@ public class OrderService {
             idempotencyKey);
     orderRepository.save(order);
     publishTracking(order);
+    eventPublisher.publish(
+        properties.getKafka().getTopics().getOrderEvents(),
+        DomainEvent.of(
+            "order.created",
+            order.getId(),
+            Map.of(
+                "status", order.getStatus().name(),
+                "customerId", order.getCustomerId(),
+                "restaurantId", order.getRestaurantId(),
+                "total", order.getTotal())));
     return OrderResponse.from(order);
   }
 
@@ -117,7 +137,7 @@ public class OrderService {
     }
 
     if (req.status() == OrderStatus.READY) {
-      dispatchQueue.enqueue(order.getId());
+      triggerDispatch(order.getId());
     }
 
     if (req.status() == OrderStatus.DELIVERED || req.status() == OrderStatus.CANCELLED) {
@@ -126,7 +146,24 @@ public class OrderService {
 
     orderRepository.save(order);
     publishTracking(order);
+    eventPublisher.publish(
+        properties.getKafka().getTopics().getOrderEvents(),
+        DomainEvent.of(
+            "order.status_changed",
+            order.getId(),
+            Map.of("status", order.getStatus().name(), "paid", order.isPaid())));
     return OrderResponse.from(order);
+  }
+
+  private void triggerDispatch(String orderId) {
+    DomainEvent ready =
+        DomainEvent.of("order.ready", orderId, Map.of("status", OrderStatus.READY.name()));
+    eventPublisher.publish(properties.getKafka().getTopics().getDispatchReady(), ready);
+    eventPublisher.publish(properties.getKafka().getTopics().getOrderEvents(), ready);
+    // Without Kafka consumers, enqueue locally so dispatch still works in-process.
+    if (!properties.getKafka().isEnabled()) {
+      dispatchQueue.enqueue(orderId);
+    }
   }
 
   private void releaseRiderIfNeeded(FoodOrder order) {
